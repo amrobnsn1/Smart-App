@@ -12,7 +12,6 @@
     h1 { font-size: clamp(1.65rem, 5vw, 2.2rem); line-height: 1.2; margin: .5rem 0 1.5rem; overflow-wrap: anywhere; }
     h2 { font-size: 1.25rem; margin: 0 0 1rem; }
     .panel { background: white; border: 1px solid #ccd7e3; border-radius: .75rem; padding: 1.25rem; margin-bottom: 1rem; }
-    .eyebrow { color: #405a73; font-weight: 600; margin: 0; }
     dl { margin: 0; }
     .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     dt { font-weight: 600; }
@@ -23,7 +22,9 @@
     .date { display: block; font-size: .9rem; color: #40566d; }
     a { color: #075985; text-underline-offset: .2em; display: inline-block; padding: .65rem .2rem; }
     a:focus-visible { outline: 3px solid #075985; outline-offset: 3px; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
     .error { color: #842020; }
+    .error:empty, #results-status:empty { margin: 0; }
     [hidden] { display: none !important; }
     @media (max-width: 380px) { .identity, .result { grid-template-columns: 1fr; } .panel { padding: 1rem; } }
   </style>
@@ -31,15 +32,14 @@
 <body>
 <main>
   <header>
-    <p class="eyebrow">SMART Patient App</p>
     <h1 id="title">My patient record</h1>
   </header>
   <p id="loading" role="status">Checking sign-in…</p>
-  <p id="error" class="error" role="alert" hidden></p>
+  <p id="error" class="error" role="alert"></p>
   <section id="signed-out" class="panel" hidden aria-labelledby="welcome">
     <h2 id="welcome">View your record</h2>
     <p>Sign in to view your patient information and recent results.</p>
-    <nav aria-label="Sign-in options"><a href="./launch.html">Sign in</a> · <a href="./health.html">Health check</a></nav>
+    <nav class="actions" aria-label="Sign-in options"><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
   </section>
   <div id="record" hidden>
     <section class="panel" aria-labelledby="identity-heading">
@@ -54,7 +54,7 @@
     <section class="panel" aria-labelledby="results-heading">
       <h2 id="results-heading">Recent results</h2>
       <p id="results-status" role="status">Loading recent results…</p>
-      <p id="results-error" class="error" role="alert" hidden></p>
+      <p id="results-error" class="error" role="alert"></p>
       <dl id="results" aria-busy="true">
         <div class="result"><dt>Height</dt><dd><span class="value" id="height">Loading…</span><span class="date" id="height-date"></span></dd></div>
         <div class="result"><dt>Blood pressure</dt><dd><span class="value" id="bp">Loading…</span><span class="date" id="bp-date"></span></dd></div>
@@ -68,7 +68,8 @@
 <script>
   const codes = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
   const missing = "Not recorded";
-  const $ = id => document.getElementById(id); // Finds a visible page field; makes no FHIR request.
+  // Finds the page element where the student sees a label, value or status.
+  const $ = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
@@ -77,7 +78,6 @@
     $("loading").hidden = true;
     $("signed-out").hidden = false;
     if (cameBackFromAuth) {
-      $("error").hidden = false;
       $("error").textContent = "We could not complete sign-in. Please sign in again.";
     }
   });
@@ -98,7 +98,6 @@
     } catch (_) {
       $("loading").hidden = true;
       $("signed-out").hidden = false;
-      $("error").hidden = false;
       $("error").textContent = "We could not load your patient information. Please sign in again.";
       return;
     }
@@ -110,7 +109,6 @@
       $("results-status").textContent = observations.length ? "" : "The sandbox patient has no matching observations.";
     } catch (_) {
       $("results-status").textContent = "";
-      $("results-error").hidden = false;
       $("results-error").textContent = "We could not load your recent results. Please sign out and try again.";
       for (const id of ["height", "bp", "hdl", "ldl"]) showRow(id, "Unable to load", "");
     } finally {
@@ -161,12 +159,22 @@
 
   // Reads effectiveDateTime first, falling back to issued; the result date appears under its value.
   function resultDate(o) {
-    return o?.effectiveDateTime || o?.issued || "";
+    if (Number.isFinite(Date.parse(o?.effectiveDateTime))) return o.effectiveDateTime;
+    return Number.isFinite(Date.parse(o?.issued)) ? o.issued : "";
   }
 
   // Sorts matching observations by their recorded date, newest first; undated results come last.
   function newest(items) {
-    return items.slice().sort((a,b) => (Date.parse(resultDate(b)) || -Infinity) - (Date.parse(resultDate(a)) || -Infinity))[0];
+    let latest;
+    let latestTime = -Infinity;
+    for (const item of items) {
+      const timestamp = Date.parse(resultDate(item));
+      if (!latest || timestamp > latestTime) {
+        latest = item;
+        latestTime = Number.isFinite(timestamp) ? timestamp : -Infinity;
+      }
+    }
+    return latest;
   }
 
   // Reads valueQuantity.value and unit (or UCUM code); zero is a valid value.
@@ -179,34 +187,47 @@
     return q ? [q.value, q.unit].filter(v => v !== "").join(" ") : missing;
   }
 
-  // Displays a single result and its recorded date, keeping the FHIR calendar date.
-  function showRow(id, value, date) {
+  // Shows the result value and its FHIR calendar date or a note for separate readings.
+  function showRow(id, value, date, note = "") {
     $(id).textContent = value;
-    $(id + "-date").textContent = date ? "Recorded: " + date.slice(0,10) : "";
+    $(id + "-date").textContent = note || (date ? "Recorded " + date.slice(0, 10) : "");
   }
 
-  // Reads the BP panel components first; otherwise uses separate systolic and diastolic Observations.
-  // Separate readings are paired only when their recorded timestamps match, avoiding a false BP pair.
+  // Reads the latest panel's component quantities or the latest separate readings.
+  // Students see systolic/diastolic, with separate dates labeled when available.
   function bloodPressure(observations) {
     const panel = newest(observations.filter(o => hasCode(o.code, "85354-9")));
-    let sys, dia, date;
+    let systolic;
+    let diastolic;
+    let date;
+    let note = "";
+
     if (panel) {
-      sys = quantity((panel.component || []).find(c => hasCode(c.code,"8480-6"))?.valueQuantity);
-      dia = quantity((panel.component || []).find(c => hasCode(c.code,"8462-4"))?.valueQuantity);
+      systolic = quantity((panel.component || []).find(c => hasCode(c.code, "8480-6"))?.valueQuantity);
+      diastolic = quantity((panel.component || []).find(c => hasCode(c.code, "8462-4"))?.valueQuantity);
       date = resultDate(panel);
     } else {
-      const s = newest(observations.filter(o => hasCode(o.code,"8480-6")));
-      const d = newest(observations.filter(o => hasCode(o.code,"8462-4")));
-      sys = quantity(s?.valueQuantity);
-      dia = quantity(d?.valueQuantity);
-      date = resultDate(s) || resultDate(d);
-      if (s && d && (!resultDate(s) || resultDate(s) !== resultDate(d))) {
-        return {value: missing, date: ""};
+      const systolicObservation = newest(observations.filter(o => hasCode(o.code, "8480-6")));
+      const diastolicObservation = newest(observations.filter(o => hasCode(o.code, "8462-4")));
+      systolic = quantity(systolicObservation?.valueQuantity);
+      diastolic = quantity(diastolicObservation?.valueQuantity);
+      const systolicDate = resultDate(systolicObservation);
+      const diastolicDate = resultDate(diastolicObservation);
+      const dates = [
+        systolicDate && "Systolic " + systolicDate.slice(0, 10),
+        diastolicDate && "Diastolic " + diastolicDate.slice(0, 10)
+      ].filter(Boolean);
+      if (dates.length) note = dates.join(" · ");
+      if (systolic && diastolic && (!systolicDate || Date.parse(systolicDate) !== Date.parse(diastolicDate))) {
+        note = ["Separate readings", ...dates].join(" · ");
       }
     }
-    if (!sys || !dia) return {value: missing, date};
-    const value = sys.unit === dia.unit ? sys.value + "/" + dia.value + (sys.unit ? " " + sys.unit : "") : quantityText(sys) + " / " + quantityText(dia);
-    return {value, date};
+
+    if (!systolic || !diastolic) return {value: missing, date, note};
+    const value = systolic.unit === diastolic.unit
+      ? [systolic.value + "/" + diastolic.value, systolic.unit].filter(Boolean).join(" ")
+      : quantityText(systolic) + " / " + quantityText(diastolic);
+    return {value, date, note};
   }
 
   // Selects the newest matching height, HDL and LDL and displays all four requested rows.
@@ -216,7 +237,7 @@
       showRow(id, quantityText(quantity(o?.valueQuantity)), resultDate(o));
     }
     const bp = bloodPressure(observations);
-    showRow("bp", bp.value, bp.date);
+    showRow("bp", bp.value, bp.date, bp.note);
   }
 </script>
 </body>
