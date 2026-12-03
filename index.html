@@ -12,7 +12,9 @@
     h1 { font-size: clamp(1.65rem, 5vw, 2.2rem); line-height: 1.2; margin: .5rem 0 1.5rem; overflow-wrap: anywhere; }
     h2 { font-size: 1.25rem; margin: 0 0 1rem; }
     .panel { background: white; border: 1px solid #ccd7e3; border-radius: .75rem; padding: 1.25rem; margin-bottom: 1rem; }
-    .eyebrow { color: #405a73; font-weight: 600; margin: 0; }
+    .account { margin-top: 1rem; }
+    .links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+    #results-status:empty { margin: 0; }
     dl { margin: 0; }
     .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     dt { font-weight: 600; }
@@ -21,6 +23,7 @@
     .result dd { margin: 0; }
     .value { font-size: 1.2rem; font-weight: 650; }
     .date { display: block; font-size: .9rem; color: #40566d; }
+    .date:empty { display: none; }
     a { color: #075985; text-underline-offset: .2em; display: inline-block; padding: .65rem .2rem; }
     a:focus-visible { outline: 3px solid #075985; outline-offset: 3px; }
     .error { color: #842020; }
@@ -31,7 +34,6 @@
 <body>
 <main>
   <header>
-    <p class="eyebrow">SMART Patient App</p>
     <h1 id="title">My patient record</h1>
   </header>
   <p id="loading" role="status">Checking sign-in…</p>
@@ -39,7 +41,7 @@
   <section id="signed-out" class="panel" hidden aria-labelledby="welcome">
     <h2 id="welcome">View your record</h2>
     <p>Sign in to view your patient information and recent results.</p>
-    <nav aria-label="Sign-in options"><a href="./launch.html">Sign in</a> · <a href="./health.html">Health check</a></nav>
+    <nav class="links" aria-label="Sign-in options"><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
   </section>
   <div id="record" hidden>
     <section class="panel" aria-labelledby="identity-heading">
@@ -55,14 +57,14 @@
       <h2 id="results-heading">Recent results</h2>
       <p id="results-status" role="status">Loading recent results…</p>
       <p id="results-error" class="error" role="alert" hidden></p>
-      <dl id="results" aria-busy="true">
-        <div class="result"><dt>Height</dt><dd><span class="value" id="height">Loading…</span><span class="date" id="height-date"></span></dd></div>
-        <div class="result"><dt>Blood pressure</dt><dd><span class="value" id="bp">Loading…</span><span class="date" id="bp-date"></span></dd></div>
-        <div class="result"><dt>HDL</dt><dd><span class="value" id="hdl">Loading…</span><span class="date" id="hdl-date"></span></dd></div>
-        <div class="result"><dt>LDL</dt><dd><span class="value" id="ldl">Loading…</span><span class="date" id="ldl-date"></span></dd></div>
+      <dl id="results" hidden>
+        <div class="result"><dt>Height</dt><dd><span class="value" id="height"></span><time class="date" id="height-date"></time></dd></div>
+        <div class="result"><dt>Blood pressure</dt><dd><span class="value" id="bp"></span><time class="date" id="bp-date"></time></dd></div>
+        <div class="result"><dt>HDL</dt><dd><span class="value" id="hdl"></span><time class="date" id="hdl-date"></time></dd></div>
+        <div class="result"><dt>LDL</dt><dd><span class="value" id="ldl"></span><time class="date" id="ldl-date"></time></dd></div>
       </dl>
     </section>
-    <nav aria-label="Account"><a href="./" id="sign-out">Sign out</a></nav>
+    <nav class="account" aria-label="Account"><a href="./" id="sign-out">Sign out</a></nav>
   </div>
 </main>
 <script>
@@ -73,10 +75,13 @@
   const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
   // Restores the authorized SMART session and displays the patient record or sign-in links.
-  FHIR.oauth2.ready().then(loadRecord).catch(function () {
+  Promise.resolve().then(function () {
+    // Starts SMART session restoration so a missing library also reaches the sign-in view.
+    return window.FHIR.oauth2.ready();
+  }).then(loadRecord).catch(function () {
     $("loading").hidden = true;
     $("signed-out").hidden = false;
-    if (cameBackFromAuth) {
+    if (cameBackFromAuth || !window.FHIR) {
       $("error").hidden = false;
       $("error").textContent = "We could not complete sign-in. Please sign in again.";
     }
@@ -107,14 +112,12 @@
     try {
       const observations = await searchObservations(client);
       showResults(observations);
+      $("results").hidden = false;
       $("results-status").textContent = observations.length ? "" : "The sandbox patient has no matching observations.";
     } catch (_) {
       $("results-status").textContent = "";
       $("results-error").hidden = false;
       $("results-error").textContent = "We could not load your recent results. Please sign out and try again.";
-      for (const id of ["height", "bp", "hdl", "ldl"]) showRow(id, "Unable to load", "");
-    } finally {
-      $("results").setAttribute("aria-busy", "false");
     }
   }
 
@@ -166,7 +169,13 @@
 
   // Sorts matching observations by their recorded date, newest first; undated results come last.
   function newest(items) {
-    return items.slice().sort((a,b) => (Date.parse(resultDate(b)) || -Infinity) - (Date.parse(resultDate(a)) || -Infinity))[0];
+    return items.reduce(function (latest, item) {
+      // Compares the recorded dates so a dated result takes precedence over an undated one.
+      if (!latest) return item;
+      const currentTime = Date.parse(resultDate(item));
+      const latestTime = Date.parse(resultDate(latest));
+      return currentTime > latestTime || (Number.isFinite(currentTime) && !Number.isFinite(latestTime)) ? item : latest;
+    }, undefined);
   }
 
   // Reads valueQuantity.value and unit (or UCUM code); zero is a valid value.
@@ -180,13 +189,24 @@
   }
 
   // Displays a single result and its recorded date, keeping the FHIR calendar date.
-  function showRow(id, value, date) {
+  function showRow(id, value, date = "") {
     $(id).textContent = value;
-    $(id + "-date").textContent = date ? "Recorded: " + date.slice(0,10) : "";
+    const calendarDate = date.split("T")[0];
+    const dateField = $(id + "-date");
+    dateField.textContent = calendarDate ? "Recorded " + calendarDate : "";
+    if (calendarDate) dateField.dateTime = calendarDate;
+    else dateField.removeAttribute("datetime");
+  }
+
+  // Reads the observation timestamp so separate BP values can be paired across timezone formats.
+  // A date without a time cannot establish that two readings belong together.
+  function readingTime(observation) {
+    const date = resultDate(observation);
+    return date.includes("T") ? Date.parse(date) : NaN;
   }
 
   // Reads the BP panel components first; otherwise uses separate systolic and diastolic Observations.
-  // Separate readings are paired only when their recorded timestamps match, avoiding a false BP pair.
+  // For separate readings, the student sees the newest pair with a shared, precise reading time.
   function bloodPressure(observations) {
     const panel = newest(observations.filter(o => hasCode(o.code, "85354-9")));
     let sys, dia, date;
@@ -195,13 +215,18 @@
       dia = quantity((panel.component || []).find(c => hasCode(c.code,"8462-4"))?.valueQuantity);
       date = resultDate(panel);
     } else {
-      const s = newest(observations.filter(o => hasCode(o.code,"8480-6")));
-      const d = newest(observations.filter(o => hasCode(o.code,"8462-4")));
-      sys = quantity(s?.valueQuantity);
-      dia = quantity(d?.valueQuantity);
-      date = resultDate(s) || resultDate(d);
-      if (s && d && (!resultDate(s) || resultDate(s) !== resultDate(d))) {
-        return {value: missing, date: ""};
+      const systolic = observations.filter(o => hasCode(o.code, "8480-6"));
+      const diastolic = observations.filter(o => hasCode(o.code, "8462-4"));
+      const diastolicByTime = new Map();
+      for (const reading of diastolic) {
+        const time = readingTime(reading);
+        if (Number.isFinite(time) && !diastolicByTime.has(time)) diastolicByTime.set(time, reading);
+      }
+      const paired = newest(systolic.filter(o => diastolicByTime.has(readingTime(o))));
+      if (paired) {
+        sys = quantity(paired.valueQuantity);
+        dia = quantity(diastolicByTime.get(readingTime(paired)).valueQuantity);
+        date = resultDate(paired);
       }
     }
     if (!sys || !dia) return {value: missing, date};
