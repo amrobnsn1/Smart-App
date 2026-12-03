@@ -24,7 +24,10 @@
     a:focus-visible { outline: 3px solid #075985; outline-offset: 3px; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
     .error { color: #842020; }
-    .error:empty, #results-status:empty { margin: 0; }
+    .error:empty, [role="status"]:empty { margin: 0; }
+    .details { padding-inline-start: 1.25rem; margin: 0; }
+    .details li { overflow-wrap: anywhere; }
+    .details li + li { margin-top: .75rem; }
     [hidden] { display: none !important; }
     @media (max-width: 380px) { .identity, .result { grid-template-columns: 1fr; } .panel { padding: 1rem; } }
   </style>
@@ -60,13 +63,42 @@
         <div class="result"><dt>Blood pressure</dt><dd><span class="value" id="bp">Loading…</span><span class="date" id="bp-date"></span></dd></div>
         <div class="result"><dt>HDL</dt><dd><span class="value" id="hdl">Loading…</span><span class="date" id="hdl-date"></span></dd></div>
         <div class="result"><dt>LDL</dt><dd><span class="value" id="ldl">Loading…</span><span class="date" id="ldl-date"></span></dd></div>
+        <div class="result"><dt>A1c</dt><dd><span class="value" id="a1c">Loading…</span><span class="date" id="a1c-date"></span></dd></div>
+        <div class="result"><dt>Fasting glucose</dt><dd><span class="value" id="glucose">Loading…</span><span class="date" id="glucose-date"></span></dd></div>
+        <div class="result"><dt>Body weight</dt><dd><span class="value" id="weight">Loading…</span><span class="date" id="weight-date"></span></dd></div>
       </dl>
+    </section>
+    <section class="panel" aria-labelledby="diet-heading">
+      <h2 id="diet-heading">Dietary orders</h2>
+      <p id="diet-status" role="status">Loading dietary orders…</p>
+      <p id="diet-error" class="error" role="alert"></p>
+      <ul id="diet" class="details" hidden></ul>
+    </section>
+    <section class="panel" aria-labelledby="allergies-heading">
+      <h2 id="allergies-heading">Food allergies</h2>
+      <p id="allergies-status" role="status">Loading food allergies…</p>
+      <p id="allergies-error" class="error" role="alert"></p>
+      <ul id="allergies" class="details" hidden></ul>
+    </section>
+    <section class="panel" aria-labelledby="discharge-heading">
+      <h2 id="discharge-heading">Discharge instructions</h2>
+      <p id="discharge-status" role="status">Loading discharge instructions…</p>
+      <p id="discharge-error" class="error" role="alert"></p>
+      <ul id="discharge" class="details" hidden></ul>
     </section>
     <nav aria-label="Account"><a href="./" id="sign-out">Sign out</a></nav>
   </div>
 </main>
 <script>
-  const codes = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
+  const measurements = {
+    height: "8302-2",
+    hdl: "2085-9",
+    ldl: "13457-7",
+    a1c: "4548-4",
+    glucose: "1558-6",
+    weight: "29463-7"
+  };
+  const codes = [...Object.values(measurements), "85354-9", "8480-6", "8462-4"];
   const missing = "Not recorded";
   // Finds the page element where the student sees a label, value or status.
   const $ = id => document.getElementById(id);
@@ -89,7 +121,7 @@
     location.href = "./";
   });
 
-  // Reads the authorized Patient first, then requests only that patient's selected Observations.
+  // Reads the authorized Patient first, then loads that patient’s results and diet-related records.
   async function loadRecord(client) {
     $("loading").textContent = "Loading patient information…";
     try {
@@ -103,6 +135,16 @@
     }
     $("loading").hidden = true;
     $("record").hidden = false;
+    await Promise.all([
+      loadResults(client),
+      loadSection(client, "diet", "NutritionOrder", dietaryOrder, "No dietary orders were found."),
+      loadSection(client, "allergies", "AllergyIntolerance", foodAllergy, "No food allergies were found."),
+      loadSection(client, "discharge", "CarePlan", dischargeDiet, "No documented discharge diet instructions or nutrition goals were found.")
+    ]);
+  }
+
+  // Requests the selected Observations and shows the newest results, an empty message, or an error.
+  async function loadResults(client) {
     try {
       const observations = await searchObservations(client);
       showResults(observations);
@@ -110,7 +152,7 @@
     } catch (_) {
       $("results-status").textContent = "";
       $("results-error").textContent = "We could not load your recent results. Please sign out and try again.";
-      for (const id of ["height", "bp", "hdl", "ldl"]) showRow(id, "Unable to load", "");
+      for (const id of [...Object.keys(measurements), "bp"]) showRow(id, "Unable to load", "");
     } finally {
       $("results").setAttribute("aria-busy", "false");
     }
@@ -145,11 +187,110 @@
 
   // Searches Observation by the authorized patient ID and LOINC codes, following all result pages.
   async function searchObservations(client) {
-    if (!client.patient.id) throw new Error("No authorized patient");
-    const query = new URLSearchParams({patient: client.patient.id, code: codes.map(code => "http://loinc.org|" + code).join(","), _count: "100"});
-    const resources = await client.request("Observation?" + query.toString(), {flat: true, pageLimit: 0});
-    if (!Array.isArray(resources)) throw new Error("Unexpected observation response");
-    return resources.filter(o => o && o.resourceType === "Observation" && o.status !== "entered-in-error" && o.status !== "cancelled" && codes.some(code => hasCode(o.code, code)));
+    const code = codes.map(value => "http://loinc.org|" + value).join(",");
+    const resources = await searchPatient(client, "Observation", {code});
+    return resources.filter(o => o.status !== "cancelled" && codes.some(value => hasCode(o.code, value)));
+  }
+
+  // Searches one resource type by the authorized patient ID and reads all pages for display.
+  async function searchPatient(client, resourceType, filters = {}) {
+    const patient = client.patient.id;
+    if (!patient) throw new Error("No authorized patient");
+    const query = new URLSearchParams({patient, _count: "100", ...filters});
+    const resources = await client.request(resourceType + "?" + query.toString(), {flat: true, pageLimit: 0});
+    if (!Array.isArray(resources)) throw new Error("Unexpected search response");
+    return resources.filter(resource => resource?.resourceType === resourceType && resource.status !== "entered-in-error");
+  }
+
+  // Requests one diet-related resource and displays its documented details, empty message, or error.
+  async function loadSection(client, id, resourceType, describe, emptyMessage) {
+    try {
+      const records = await searchPatient(client, resourceType);
+      for (const fields of records.map(describe).filter(Boolean)) {
+        const item = document.createElement("li");
+        item.textContent = fields.join(" · ");
+        $(id).append(item);
+      }
+      $(id).hidden = !$(id).childElementCount;
+      $(id + "-status").textContent = $(id).hidden ? emptyMessage : "";
+    } catch (_) {
+      $(id + "-status").textContent = "";
+      $(id + "-error").textContent = "We could not load this section. Please try again later.";
+    }
+  }
+
+  // Reads a coded field’s text or coding label so the student sees the documented term.
+  function conceptText(concept) {
+    return concept?.text || concept?.coding?.find(coding => coding.display)?.display
+      || concept?.coding?.find(coding => coding.code)?.code || "";
+  }
+
+  // Reads the oral diet type, food exclusions, texture and fluid limits, and nutrient restrictions.
+  function dietaryOrder(order) {
+    const diet = order.oralDiet;
+    const fields = [
+      ["Diet type", (diet?.type || []).map(conceptText)],
+      ["Restrictions", [
+        ...(order.excludeFoodModifier || []).map(conceptText),
+        ...(diet?.texture || []).map(texture =>
+          [conceptText(texture.modifier), conceptText(texture.foodType)].filter(Boolean).join(" for ")),
+        ...(diet?.fluidConsistencyType || []).map(conceptText),
+        ...(diet?.nutrient || []).map(nutrient =>
+          [conceptText(nutrient.modifier), quantityText(quantity(nutrient.amount))]
+            .filter(value => value && value !== missing).join(" "))
+      ]],
+      ["Instructions", [diet?.instruction, order.enteralFormula?.administrationInstruction,
+        ...(order.supplement || []).map(supplement => supplement.instruction)]]
+    ];
+    return fields.map(([label, values]) => label + ": " + (values.filter(Boolean).join(", ") || missing));
+  }
+
+  // Reads the food category, allergen code and reaction details for documented food allergies.
+  function foodAllergy(allergy) {
+    const status = allergy.verificationStatus?.coding || [];
+    if (!allergy.category?.includes("food") || status.some(c => ["entered-in-error", "refuted"].includes(c.code))) return null;
+    const reactions = (allergy.reaction || []).flatMap(reaction =>
+      [reaction.description, ...(reaction.manifestation || []).map(conceptText)]).filter(Boolean);
+    return [
+      "Food allergen: " + (conceptText(allergy.code) || missing),
+      "Documented reaction: " + ([...new Set(reactions)].join(", ") || missing)
+    ];
+  }
+
+  // Reads discharge plan text, activity details, and goal displays or contained goals for dietary guidance.
+  function dischargeDiet(plan) {
+    const activities = (plan.activity || []).map(activity => activity.detail).filter(Boolean);
+    const labels = [plan.title, ...(plan.category || []).map(conceptText)];
+    const notes = [plan.description, ...(plan.note || []).map(note => note.text)];
+    const discharge = /\b(?:discharg\w*|after[ -]visit)\b/i;
+    const dietary = /\b(?:diet\w*|nutriti\w*|food\w*|meals?|feeding|oral intake|sodium|carbohydrate\w*|calori\w*|fluid restriction)\b/i;
+    const context = [...labels, ...notes, ...activities.flatMap(detail => [conceptText(detail.code), detail.description])];
+    if (!context.some(value => value && discharge.test(value))) return null;
+
+    const nutritionPlan = labels.some(value => value && dietary.test(value));
+    const instructions = notes.filter(value => value && (nutritionPlan || dietary.test(value)));
+    for (const detail of activities) {
+      const label = conceptText(detail.code);
+      const instruction = detail.description || label;
+      if (instruction && (nutritionPlan || dietary.test(label) || dietary.test(instruction))) {
+        instructions.push(instruction);
+      }
+    }
+    const goals = [];
+    for (const goal of plan.goal || []) {
+      const contained = (plan.contained || []).find(resource =>
+        resource.resourceType === "Goal" && "#" + resource.id === goal.reference);
+      const description = conceptText(contained?.description) || goal.display;
+      const category = (contained?.category || []).map(conceptText);
+      if (description && (nutritionPlan || [description, ...category].some(value => dietary.test(value)))) {
+        goals.push(description);
+      }
+    }
+    const fields = [
+      ...new Set(instructions.map(value => "Dietary instruction: " + value)),
+      ...new Set(goals.map(value => "Nutrition goal: " + value))
+    ];
+    return fields.length ? fields : null;
   }
 
   // Reads CodeableConcept.coding to match the exact LOINC system and code.
@@ -230,9 +371,9 @@
     return {value, date, note};
   }
 
-  // Selects the newest matching height, HDL and LDL and displays all four requested rows.
+  // Reads the newest quantity and date for each measurement and shows all seven result rows.
   function showResults(observations) {
-    for (const [id, code] of [["height","8302-2"],["hdl","2085-9"],["ldl","13457-7"]]) {
+    for (const [id, code] of Object.entries(measurements)) {
       const o = newest(observations.filter(item => hasCode(item.code, code)));
       showRow(id, quantityText(quantity(o?.valueQuantity)), resultDate(o));
     }
