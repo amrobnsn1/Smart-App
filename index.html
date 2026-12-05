@@ -7,35 +7,35 @@
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; background: #f3f6fa; color: #172b42; font: 1rem/1.6 system-ui, sans-serif; }
+    body { margin: 0; background: #f4f7fa; color: #172b42; font: 1rem/1.6 system-ui, sans-serif; }
     main { max-width: 48rem; margin: auto; padding: 1.5rem 1rem 3rem; }
-    h1 { font-size: clamp(1.65rem, 5vw, 2.2rem); line-height: 1.2; margin: .5rem 0 1.5rem; overflow-wrap: anywhere; }
-    h2 { font-size: 1.25rem; margin: 0 0 1rem; }
-    .panel { background: white; border: 1px solid #ccd7e3; border-radius: .75rem; padding: 1.25rem; margin-bottom: 1rem; }
+    header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-bottom: 1.5rem; }
+    h1 { flex: 1 1 18rem; font-size: clamp(1.65rem, 5vw, 2.25rem); line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+    h2 { font-size: 1.25rem; line-height: 1.35; margin: 0 0 1rem; }
+    .panel { background: white; border: 1px solid #ccd7e3; border-radius: .75rem; padding: clamp(1rem, 4vw, 1.5rem); margin-bottom: 1rem; }
     dl { margin: 0; }
     .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-    dt { font-weight: 600; }
+    dt { font-weight: 650; }
     dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
-    .result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem 1rem; border-top: 1px solid #dbe3ec; padding: 1rem 0; }
+    .result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .25rem 1rem; border-top: 1px solid #dbe3ec; padding: .85rem 0; }
+    .result:last-child { padding-bottom: 0; }
     .result dd { margin: 0; }
-    .value { font-size: 1.2rem; font-weight: 650; }
-    .date { display: block; font-size: .9rem; color: #40566d; }
-    a { color: #075985; text-underline-offset: .2em; display: inline-block; padding: .65rem .2rem; }
+    .value { font-size: 1.125rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .date { display: block; font-size: .9375rem; color: #40566d; }
+    a { color: #075985; text-underline-offset: .2em; display: inline-flex; align-items: center; min-height: 44px; }
     a:focus-visible { outline: 3px solid #075985; outline-offset: 3px; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
     .error { color: #842020; }
     .error:empty, [role="status"]:empty { margin: 0; }
-    .details { padding-inline-start: 1.25rem; margin: 0; }
-    .details li { overflow-wrap: anywhere; }
-    .details li + li { margin-top: .75rem; }
     [hidden] { display: none !important; }
-    @media (max-width: 380px) { .identity, .result { grid-template-columns: 1fr; } .panel { padding: 1rem; } }
+    @media (max-width: 380px) { .identity, .result { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
 <main>
   <header>
     <h1 id="title">My patient record</h1>
+    <nav id="account" aria-label="Account" hidden><a href="./" id="sign-out">Sign out</a></nav>
   </header>
   <p id="loading" role="status">Checking sign-in…</p>
   <p id="error" class="error" role="alert"></p>
@@ -63,40 +63,15 @@
         <div class="result"><dt>Blood pressure</dt><dd><span class="value" id="bp">Loading…</span><span class="date" id="bp-date"></span></dd></div>
         <div class="result"><dt>HDL</dt><dd><span class="value" id="hdl">Loading…</span><span class="date" id="hdl-date"></span></dd></div>
         <div class="result"><dt>LDL</dt><dd><span class="value" id="ldl">Loading…</span><span class="date" id="ldl-date"></span></dd></div>
-        <div class="result"><dt>A1c</dt><dd><span class="value" id="a1c">Loading…</span><span class="date" id="a1c-date"></span></dd></div>
-        <div class="result"><dt>Fasting glucose</dt><dd><span class="value" id="glucose">Loading…</span><span class="date" id="glucose-date"></span></dd></div>
-        <div class="result"><dt>Body weight</dt><dd><span class="value" id="weight">Loading…</span><span class="date" id="weight-date"></span></dd></div>
       </dl>
     </section>
-    <section class="panel" aria-labelledby="diet-heading">
-      <h2 id="diet-heading">Dietary orders</h2>
-      <p id="diet-status" role="status">Loading dietary orders…</p>
-      <p id="diet-error" class="error" role="alert"></p>
-      <ul id="diet" class="details" hidden></ul>
-    </section>
-    <section class="panel" aria-labelledby="allergies-heading">
-      <h2 id="allergies-heading">Food allergies</h2>
-      <p id="allergies-status" role="status">Loading food allergies…</p>
-      <p id="allergies-error" class="error" role="alert"></p>
-      <ul id="allergies" class="details" hidden></ul>
-    </section>
-    <section class="panel" aria-labelledby="discharge-heading">
-      <h2 id="discharge-heading">Discharge instructions</h2>
-      <p id="discharge-status" role="status">Loading discharge instructions…</p>
-      <p id="discharge-error" class="error" role="alert"></p>
-      <ul id="discharge" class="details" hidden></ul>
-    </section>
-    <nav aria-label="Account"><a href="./" id="sign-out">Sign out</a></nav>
   </div>
 </main>
 <script>
   const measurements = {
     height: "8302-2",
     hdl: "2085-9",
-    ldl: "13457-7",
-    a1c: "4548-4",
-    glucose: "1558-6",
-    weight: "29463-7"
+    ldl: "13457-7"
   };
   const codes = [...Object.values(measurements), "85354-9", "8480-6", "8462-4"];
   const missing = "Not recorded";
@@ -121,7 +96,7 @@
     location.href = "./";
   });
 
-  // Reads the authorized Patient first, then loads that patient’s results and diet-related records.
+  // Reads the authorized Patient first, then shows their identity and loads their recent results.
   async function loadRecord(client) {
     $("loading").textContent = "Loading patient information…";
     try {
@@ -135,12 +110,8 @@
     }
     $("loading").hidden = true;
     $("record").hidden = false;
-    await Promise.all([
-      loadResults(client),
-      loadSection(client, "diet", "NutritionOrder", dietaryOrder, "No dietary orders were found."),
-      loadSection(client, "allergies", "AllergyIntolerance", foodAllergy, "No food allergies were found."),
-      loadSection(client, "discharge", "CarePlan", dischargeDiet, "No documented discharge diet instructions or nutrition goals were found.")
-    ]);
+    $("account").hidden = false;
+    await loadResults(client);
   }
 
   // Requests the selected Observations and shows the newest results, an empty message, or an error.
@@ -161,136 +132,52 @@
   // Reads Patient.name safely; the student sees the official name or an available alternative.
   function formatName(patient) {
     const names = Array.isArray(patient.name) ? patient.name.filter(Boolean) : [];
-    const name = names.find(n => n.use === "official") || names[0];
-    if (!name) return missing;
-    return name.text || [ ...(Array.isArray(name.given) ? name.given : []), name.family ].filter(Boolean).join(" ") || missing;
+    const official = names.findIndex(name => name.use === "official");
+    if (official > 0) names.unshift(...names.splice(official, 1));
+    for (const name of names) {
+      const given = Array.isArray(name.given) ? name.given : [];
+      const text = name.text?.trim() || [...given, name.family].filter(Boolean).join(" ").trim();
+      if (text) return text;
+    }
+    return missing;
   }
 
   // Reads a complete Patient.birthDate and calculates age without inventing missing month or day.
   function formatAge(birthDate) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate || "")) return missing;
     const [year, month, day] = birthDate.split("-").map(Number);
+    const birth = new Date(birthDate + "T00:00:00Z");
+    if (!Number.isFinite(birth.getTime()) || birth.toISOString().slice(0, 10) !== birthDate) return missing;
     const today = new Date();
-    const age = today.getFullYear() - year - (today.getMonth()+1 < month || (today.getMonth()+1 === month && today.getDate() < day) ? 1 : 0);
+    const currentMonth = today.getMonth() + 1;
+    const birthdayPassed = currentMonth > month || (currentMonth === month && today.getDate() >= day);
+    const age = today.getFullYear() - year - (birthdayPassed ? 0 : 1);
     return age >= 0 ? age + " years" : missing;
   }
 
-  // Displays Patient name, gender, birthDate and calculated age using safe text, not HTML.
+  // Displays Patient name, gender, birthDate and calculated age as plain text.
   function showIdentity(patient) {
     const name = formatName(patient);
     $("name").textContent = name;
     $("gender").textContent = patient.gender || missing;
     $("birth").textContent = patient.birthDate || missing;
     $("age").textContent = formatAge(patient.birthDate);
-    if (name !== missing) $("title").textContent = name + " — patient record";
+    if (name !== missing) {
+      $("title").textContent = "Patient record for " + name;
+    }
   }
 
   // Searches Observation by the authorized patient ID and LOINC codes, following all result pages.
   async function searchObservations(client) {
-    const code = codes.map(value => "http://loinc.org|" + value).join(",");
-    const resources = await searchPatient(client, "Observation", {code});
-    return resources.filter(o => o.status !== "cancelled" && codes.some(value => hasCode(o.code, value)));
-  }
-
-  // Searches one resource type by the authorized patient ID and reads all pages for display.
-  async function searchPatient(client, resourceType, filters = {}) {
     const patient = client.patient.id;
     if (!patient) throw new Error("No authorized patient");
-    const query = new URLSearchParams({patient, _count: "100", ...filters});
-    const resources = await client.request(resourceType + "?" + query.toString(), {flat: true, pageLimit: 0});
-    if (!Array.isArray(resources)) throw new Error("Unexpected search response");
-    return resources.filter(resource => resource?.resourceType === resourceType && resource.status !== "entered-in-error");
-  }
-
-  // Requests one diet-related resource and displays its documented details, empty message, or error.
-  async function loadSection(client, id, resourceType, describe, emptyMessage) {
-    try {
-      const records = await searchPatient(client, resourceType);
-      for (const fields of records.map(describe).filter(Boolean)) {
-        const item = document.createElement("li");
-        item.textContent = fields.join(" · ");
-        $(id).append(item);
-      }
-      $(id).hidden = !$(id).childElementCount;
-      $(id + "-status").textContent = $(id).hidden ? emptyMessage : "";
-    } catch (_) {
-      $(id + "-status").textContent = "";
-      $(id + "-error").textContent = "We could not load this section. Please try again later.";
-    }
-  }
-
-  // Reads a coded field’s text or coding label so the student sees the documented term.
-  function conceptText(concept) {
-    return concept?.text || concept?.coding?.find(coding => coding.display)?.display
-      || concept?.coding?.find(coding => coding.code)?.code || "";
-  }
-
-  // Reads the oral diet type, food exclusions, texture and fluid limits, and nutrient restrictions.
-  function dietaryOrder(order) {
-    const diet = order.oralDiet;
-    const fields = [
-      ["Diet type", (diet?.type || []).map(conceptText)],
-      ["Restrictions", [
-        ...(order.excludeFoodModifier || []).map(conceptText),
-        ...(diet?.texture || []).map(texture =>
-          [conceptText(texture.modifier), conceptText(texture.foodType)].filter(Boolean).join(" for ")),
-        ...(diet?.fluidConsistencyType || []).map(conceptText),
-        ...(diet?.nutrient || []).map(nutrient =>
-          [conceptText(nutrient.modifier), quantityText(quantity(nutrient.amount))]
-            .filter(value => value && value !== missing).join(" "))
-      ]],
-      ["Instructions", [diet?.instruction, order.enteralFormula?.administrationInstruction,
-        ...(order.supplement || []).map(supplement => supplement.instruction)]]
-    ];
-    return fields.map(([label, values]) => label + ": " + (values.filter(Boolean).join(", ") || missing));
-  }
-
-  // Reads the food category, allergen code and reaction details for documented food allergies.
-  function foodAllergy(allergy) {
-    const status = allergy.verificationStatus?.coding || [];
-    if (!allergy.category?.includes("food") || status.some(c => ["entered-in-error", "refuted"].includes(c.code))) return null;
-    const reactions = (allergy.reaction || []).flatMap(reaction =>
-      [reaction.description, ...(reaction.manifestation || []).map(conceptText)]).filter(Boolean);
-    return [
-      "Food allergen: " + (conceptText(allergy.code) || missing),
-      "Documented reaction: " + ([...new Set(reactions)].join(", ") || missing)
-    ];
-  }
-
-  // Reads discharge plan text, activity details, and goal displays or contained goals for dietary guidance.
-  function dischargeDiet(plan) {
-    const activities = (plan.activity || []).map(activity => activity.detail).filter(Boolean);
-    const labels = [plan.title, ...(plan.category || []).map(conceptText)];
-    const notes = [plan.description, ...(plan.note || []).map(note => note.text)];
-    const discharge = /\b(?:discharg\w*|after[ -]visit)\b/i;
-    const dietary = /\b(?:diet\w*|nutriti\w*|food\w*|meals?|feeding|oral intake|sodium|carbohydrate\w*|calori\w*|fluid restriction)\b/i;
-    const context = [...labels, ...notes, ...activities.flatMap(detail => [conceptText(detail.code), detail.description])];
-    if (!context.some(value => value && discharge.test(value))) return null;
-
-    const nutritionPlan = labels.some(value => value && dietary.test(value));
-    const instructions = notes.filter(value => value && (nutritionPlan || dietary.test(value)));
-    for (const detail of activities) {
-      const label = conceptText(detail.code);
-      const instruction = detail.description || label;
-      if (instruction && (nutritionPlan || dietary.test(label) || dietary.test(instruction))) {
-        instructions.push(instruction);
-      }
-    }
-    const goals = [];
-    for (const goal of plan.goal || []) {
-      const contained = (plan.contained || []).find(resource =>
-        resource.resourceType === "Goal" && "#" + resource.id === goal.reference);
-      const description = conceptText(contained?.description) || goal.display;
-      const category = (contained?.category || []).map(conceptText);
-      if (description && (nutritionPlan || [description, ...category].some(value => dietary.test(value)))) {
-        goals.push(description);
-      }
-    }
-    const fields = [
-      ...new Set(instructions.map(value => "Dietary instruction: " + value)),
-      ...new Set(goals.map(value => "Nutrition goal: " + value))
-    ];
-    return fields.length ? fields : null;
+    const code = codes.map(value => "http://loinc.org|" + value).join(",");
+    const query = new URLSearchParams({patient, code, _count: "100"});
+    const resources = await client.request("Observation?" + query.toString(), {flat: true, pageLimit: 0});
+    if (!Array.isArray(resources)) throw new Error("Unexpected Observation search response");
+    return resources.filter(o => o?.resourceType === "Observation"
+      && o.status !== "entered-in-error" && o.status !== "cancelled"
+      && codes.some(value => hasCode(o.code, value)));
   }
 
   // Reads CodeableConcept.coding to match the exact LOINC system and code.
@@ -304,7 +191,7 @@
     return Number.isFinite(Date.parse(o?.issued)) ? o.issued : "";
   }
 
-  // Sorts matching observations by their recorded date, newest first; undated results come last.
+  // Compares result dates so the student sees the newest observation, or an undated one if none are dated.
   function newest(items) {
     let latest;
     let latestTime = -Infinity;
@@ -371,7 +258,7 @@
     return {value, date, note};
   }
 
-  // Reads the newest quantity and date for each measurement and shows all seven result rows.
+  // Reads the newest quantity and date for each measurement and shows the four result rows.
   function showResults(observations) {
     for (const [id, code] of Object.entries(measurements)) {
       const o = newest(observations.filter(item => hasCode(item.code, code)));
